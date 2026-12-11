@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -165,27 +166,19 @@ func (m *parseResultsManager) ParseSemantics(ctx context.Context, filePath strin
 }
 
 func (m *parseResultsManager) LoadFile(ctx context.Context, filePath string) (string, error) {
-	source := filePath
+	content, _, err := m.readScript(filePath)
+	return content, err
+}
 
-	buf := bufferPool.Get().(*bytes.Buffer)
-	defer bufferPool.Put(buf)
+// readScript reads a script with a pooled fileReader.
+func (m *parseResultsManager) readScript(filePath string) (string, fs.FileInfo, error) {
+	reader := fileReaderPool.Get().(*fileReader)
+	defer fileReaderPool.Put(reader)
 
 	decoder := m.decoderPool.Get().(*encoding.Decoder)
 	defer m.decoderPool.Put(decoder)
 
-	f, err := os.Open(source)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	decoder.Reset()
-	translated := decoder.Reader(f)
-	buf.Reset()
-	_, err = buf.ReadFrom(translated)
-	if err != nil {
-		return "", err
-	}
-	return buf.String(), nil
+	return reader.read(filePath, decoder)
 }
 
 func (m *parseResultsManager) LoadFileBuffer(ctx context.Context, filePath string, buffer *bytes.Buffer) error {
@@ -457,36 +450,16 @@ func (m *parseResultsManager) ParseSource(ctx context.Context, srcFile string) (
 		go func(wg *sync.WaitGroup) {
 			defer wg.Done()
 
-			buf := bufferPool.Get().(*bytes.Buffer)
-			defer bufferPool.Put(buf)
-
-			decoder := m.decoderPool.Get().(*encoding.Decoder)
-			defer m.decoderPool.Put(decoder)
-
 			for r := range chanPaths {
 				if ctx.Err() != nil {
 					return
 				}
-				f, err := os.Open(r)
-				if err != nil {
-					continue
-				}
-				var lastMod time.Time
-				if stat, err := f.Stat(); err == nil {
-					lastMod = stat.ModTime()
-				} else {
-					lastMod = time.Now()
-				}
-				decoder.Reset()
-				translated := decoder.Reader(f)
-				buf.Reset()
-				_, err = buf.ReadFrom(translated)
-				f.Close()
+				content, stat, err := m.readScript(r)
 				if err != nil {
 					continue
 				}
 
-				parsed := m.ParseScript(r, buf.String(), lastMod)
+				parsed := m.ParseScript(r, content, stat.ModTime())
 
 				m.mtx.Lock()
 				m.parseResults[parsed.Source] = parsed
@@ -506,31 +479,12 @@ func (m *parseResultsManager) ParseSource(ctx context.Context, srcFile string) (
 }
 
 func (m *parseResultsManager) ParseFile(dFile string) (*ParseResult, error) {
-	buf := bufferPool.Get().(*bytes.Buffer)
-	defer bufferPool.Put(buf)
-
-	decoder := m.decoderPool.Get().(*encoding.Decoder)
-	defer m.decoderPool.Put(decoder)
-
-	f, err := os.Open(dFile)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	decoder.Reset()
-	translated := decoder.Reader(f)
-	buf.Reset()
-	_, err = buf.ReadFrom(translated)
+	content, stat, err := m.readScript(dFile)
 	if err != nil {
 		return nil, err
 	}
 
-	stat, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-
-	parsed := m.ParseScript(dFile, buf.String(), stat.ModTime())
+	parsed := m.ParseScript(dFile, content, stat.ModTime())
 
 	m.mtx.Lock()
 	m.parseResults[parsed.Source] = parsed
