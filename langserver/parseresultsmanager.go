@@ -75,6 +75,19 @@ func (m *parseResultsManager) SetSrcEncoding(enc string) error {
 	return fmt.Errorf("unknown encoding %q", enc)
 }
 
+// sources returns the paths of all known scripts. It is a copy, as scripts are
+// added and replaced while it is being used.
+func (m *parseResultsManager) sources() []string {
+	m.mtx.RLock()
+	defer m.mtx.RUnlock()
+
+	result := make([]string, 0, len(m.parseResults))
+	for k := range m.parseResults {
+		result = append(result, k)
+	}
+	return result
+}
+
 func (m *parseResultsManager) CountSymbols() int64 {
 	m.mtx.RLock()
 	defer m.mtx.RUnlock()

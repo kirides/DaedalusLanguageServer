@@ -158,7 +158,7 @@ func (h *LspWorkspace) getAllReferences(req context.Context, params lsp.Referenc
 					}}
 			}
 		} else {
-			for k := range h.parsedDocuments.parseResults {
+			for _, k := range h.parsedDocuments.sources() {
 				if req.Err() != nil {
 					return
 				}
