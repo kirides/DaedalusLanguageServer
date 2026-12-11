@@ -61,7 +61,7 @@ jobs:
         echo "BINARY_NAME=$BINARY_NAME" >> $GITHUB_ENV
 
     - name: Build
-      run: go build -v -o $BINARY_NAME -ldflags '-extldflags "-static" -s -w' ./cmd/DaedalusLanguageServer/
+      run: go build -v -o $BINARY_NAME -ldflags "-extldflags '-static' -s -w -X main.buildTime=$(date -u +%Y-%m-%dT%H:%M:%SZ)" ./cmd/DaedalusLanguageServer/
 
     - name: Calculate distribution hash
       working-directory: ${{env.GITHUB_WORKSPACE}}

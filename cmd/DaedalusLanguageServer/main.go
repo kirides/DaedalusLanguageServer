@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"runtime/debug"
 	"strconv"
 	"strings"
 
@@ -20,39 +19,6 @@ import (
 
 	"go.lsp.dev/jsonrpc2"
 )
-
-func BV(s []debug.BuildSetting, key string) string {
-	for _, v := range s {
-		if v.Key == key {
-			if key == "vcs.revision" && len(v.Value) > 7 {
-				return v.Value[:7]
-			}
-			return v.Value
-		}
-	}
-	return ""
-}
-
-func logBuildInfo(log *slog.Logger) {
-	bi, ok := debug.ReadBuildInfo()
-	if !ok {
-		return
-	}
-
-	BV := func(key string) string {
-		for _, v := range bi.Settings {
-			if v.Key == key {
-				if key == "vcs.revision" && len(v.Value) > 7 {
-					return v.Value[:7]
-				}
-				return v.Value
-			}
-		}
-		return ""
-	}
-
-	log.Info("Running", "revision", BV("vcs.revision"), "go_version", bi.GoVersion, "built_at", BV("vcs.time"))
-}
 
 func main() {
 	pprofPort := flag.Int("pprof", -1, "enables pprof on the specified port")
