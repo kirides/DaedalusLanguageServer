@@ -1,6 +1,10 @@
 /.vscode
 *.exe
 *.wasm
+# outputs of the build scripts
+/DaedalusLanguageServer.x64
+/DaedalusLanguageServer.x86
+/DaedalusLanguageServer_darwin.*
 
 
 *.tokens
