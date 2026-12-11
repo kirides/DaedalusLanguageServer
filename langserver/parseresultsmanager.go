@@ -33,6 +33,9 @@ type parseResultsManager struct {
 
 	parser           Parser
 	NumParserThreads int
+
+	cacheDir     string // empty: no symbol cache
+	DisableCache bool
 }
 
 func newParseResultsManager(logger dls.Logger) *parseResultsManager {
@@ -435,7 +438,17 @@ func (m *parseResultsManager) ParseSource(ctx context.Context, srcFile string) (
 	m.logger.Infof("Parsing %q. This might take a while.", srcFile)
 	defer timeOp(fmt.Sprintf("Parsing %q", srcFile), m.logger)()
 
+	var cache *symbolCache
+	if m.cacheDir != "" && !m.DisableCache {
+		cache, err = openSymbolCache(m.cacheDir, srcFile, fmt.Sprint(m.fileEncoding))
+		if err != nil {
+			m.logger.Debugf("Not using a symbol cache: %v", err)
+		}
+	}
+
 	results := make([]*ParseResult, 0, len(resolvedPaths))
+	entries := make(map[string]cacheEntry, len(resolvedPaths))
+	numCached := 0
 
 	chanPaths := make(chan string, len(resolvedPaths))
 	for _, r := range resolvedPaths {
@@ -454,16 +467,21 @@ func (m *parseResultsManager) ParseSource(ctx context.Context, srcFile string) (
 				if ctx.Err() != nil {
 					return
 				}
-				content, stat, err := m.readScript(r)
+				parsed, entry, cached, err := m.loadScript(cache, r)
 				if err != nil {
+					m.logger.Debugf("ParseSource(%q): %v", srcFile, err)
 					continue
 				}
-
-				parsed := m.ParseScript(r, content, stat.ModTime())
 
 				m.mtx.Lock()
 				m.parseResults[parsed.Source] = parsed
 				results = append(results, parsed)
+				if entry.data != "" {
+					entries[r] = entry
+				}
+				if cached {
+					numCached++
+				}
 				m.mtx.Unlock()
 			}
 		}(&wg)
@@ -471,11 +489,52 @@ func (m *parseResultsManager) ParseSource(ctx context.Context, srcFile string) (
 
 	wg.Wait()
 
+	// only write the cache if something has changed
+	if cache != nil && ctx.Err() == nil && (numCached != len(entries) || len(entries) != len(cache.entries)) {
+		if err := cache.store(entries); err != nil {
+			m.logger.Warnf("Could not write the symbol cache of %q: %v", srcFile, err)
+		}
+	}
+
 	// all functions are known now, check the arguments of the calls
 	m.ResolvePendingCalls(results...)
 
-	m.logger.Infof("Done parsing %q: %d scripts.", srcFile, len(results))
+	m.logger.Infof("Done parsing %q: %d scripts, %d from cache.", srcFile, len(results), numCached)
 	return results, nil
+}
+
+// loadScript returns the symbols of the script at path, from the cache if it has
+// not changed. The entry is what to store in the cache, it has no data if the
+// result can not be cached. cached reports whether the entry was already there.
+func (m *parseResultsManager) loadScript(cache *symbolCache, path string) (parsed *ParseResult, entry cacheEntry, cached bool, err error) {
+	if cache != nil {
+		if e, ok := cache.entries[path]; ok {
+			if stat, err := os.Stat(path); err == nil && e.matches(stat) {
+				parsed, err := decodeParseResult(path, e.data)
+				if err == nil {
+					parsed.lastModifiedAt = stat.ModTime()
+					return parsed, e, true, nil
+				}
+				m.logger.Debugf("loadScript(%q): %v", path, err)
+			}
+		}
+	}
+
+	content, stat, err := m.readScript(path)
+	if err != nil {
+		return nil, entry, false, err
+	}
+	if existing, ok := m.unchangedResult(path, stat.ModTime()); ok {
+		// already resolved, so it must not be cached
+		return existing, entry, false, nil
+	}
+	parsed = m.parseScript(path, content, stat.ModTime())
+	if cache != nil {
+		if data, ok := encodeParseResult(parsed); ok {
+			entry = cacheEntry{modTime: stat.ModTime().UnixNano(), size: stat.Size(), data: data}
+		}
+	}
+	return parsed, entry, false, nil
 }
 
 func (m *parseResultsManager) ParseFile(dFile string) (*ParseResult, error) {

@@ -79,13 +79,26 @@ func (m *parseResultsManager) ParseScriptListener(source, content string, listen
 
 // ParseScript ...
 func (m *parseResultsManager) ParseScript(source, content string, lastModifiedAt time.Time) *ParseResult {
-	m.mtx.RLock()
-	if existing, ok := m.parseResults[source]; ok && existing.lastModifiedAt.Equal(lastModifiedAt) {
-		m.mtx.RUnlock()
+	if existing, ok := m.unchangedResult(source, lastModifiedAt); ok {
 		return existing
 	}
-	m.mtx.RUnlock()
+	return m.parseScript(source, content, lastModifiedAt)
+}
 
+// unchangedResult returns the known result of source, if it is of that modification time.
+func (m *parseResultsManager) unchangedResult(source string, lastModifiedAt time.Time) (*ParseResult, bool) {
+	m.mtx.RLock()
+	defer m.mtx.RUnlock()
+
+	existing, ok := m.parseResults[source]
+	if !ok || !existing.lastModifiedAt.Equal(lastModifiedAt) {
+		return nil, false
+	}
+	return existing, true
+}
+
+// parseScript parses without looking at already known results.
+func (m *parseResultsManager) parseScript(source, content string, lastModifiedAt time.Time) *ParseResult {
 	listener := NewDaedalusStatefulListener(source, m)
 	validating := NewDeferringValidatingListener(source)
 	errListener := &SyntaxErrorListener{}

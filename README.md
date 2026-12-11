@@ -27,6 +27,15 @@ wazero run -cachedir %TEMP%\wazero -mount C:\:/c DaedalusLanguageServer.wasm
 - Parsing is single threaded, `numParserThreads` has no effect and a project takes about 5x as long to parse as with one thread of the native build.
 - The pprof server is not available.
 
+## Symbol cache
+
+The symbols of every project are cached, so that only changed scripts are parsed on the next start.
+The cache lives in `DaedalusLanguageServer` inside the cache directory of the user (`%LocalAppData%`, `~/.cache` or `~/Library/Caches`),
+one file per `.src`, and can be deleted at any time. A different build of the server does not use it.
+Set `daedalusLanguageServer.disableCache` to `true` to turn it off.
+
+The WebAssembly module only caches when the runtime provides a mounted cache directory, e.g. `--env HOME=/home/me`.
+
 ## Custom externals
 
 The server looks for a `_externals\` directory located in the workspace root.  

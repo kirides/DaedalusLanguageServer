@@ -24,6 +24,7 @@ type LspConfig struct {
 	LogLevel         string          `json:"loglevel"`
 	PprofAddr        string          `json:"pprofAddr"`
 	NumParserThreads int             `json:"numParserThreads"`
+	DisableCache     bool            `json:"disableCache"`
 	ProjectFiles     []string        `json:"projectFiles"`
 	InlayHints       InlayHintConfig `json:"inlayHints"`
 }
@@ -149,9 +150,12 @@ func (h *LspHandler) initializeWorkspaces(ctx context.Context, workspaceURIs ...
 			continue
 		}
 		h.logger.Infof("Setting up workspace %q", p)
+		parsedDocuments := newParseResultsManager(h.logger)
+		parsedDocuments.cacheDir = defaultCacheDir()
+		parsedDocuments.DisableCache = h.config.DisableCache
 		ws := &LspWorkspace{
 			bufferManager:   NewBufferManager(),
-			parsedDocuments: newParseResultsManager(h.logger),
+			parsedDocuments: parsedDocuments,
 			config:          h.config,
 			logger:          h.logger,
 			conn:            h.conn,
@@ -304,6 +308,7 @@ func (h *LspHandler) Handle(ctx context.Context, reply dls.Replier, r *jsonrpc2.
 			ws.parsedDocuments.SetFileEncoding(h.config.FileEncoding)
 			ws.parsedDocuments.SetSrcEncoding(h.config.SrcFileEncoding)
 			ws.parsedDocuments.NumParserThreads = h.config.NumParserThreads
+			ws.parsedDocuments.DisableCache = h.config.DisableCache
 		}
 
 		for _, v := range h.onConfigChangedHandlers {
