@@ -313,6 +313,10 @@ func (m *parseResultsManager) Update(documentURI, content string) (*ParseResult,
 }
 
 func (m *parseResultsManager) resolveSrcPaths(srcFile, prefixDir string) ([]string, error) {
+	return m.resolveSrcPathsListed(srcFile, prefixDir, dirListings{})
+}
+
+func (m *parseResultsManager) resolveSrcPathsListed(srcFile, prefixDir string, dirs dirListings) ([]string, error) {
 	fileBytes, err := os.ReadFile(srcFile)
 	if err != nil {
 		return nil, err
@@ -353,6 +357,10 @@ func (m *parseResultsManager) resolveSrcPaths(srcFile, prefixDir string) ([]stri
 					continue
 				}
 				for _, e := range files {
+					if found, ok := dirs.file(e); ok {
+						resolvedPaths = append(resolvedPaths, found)
+						continue
+					}
 					if stat, err := os.Stat(e); err != nil || stat.IsDir() {
 						m.logger.Debugf("resolveSrcPaths(%q): ignoring entry %q (error or director)", srcFile, e)
 						continue
@@ -361,6 +369,10 @@ func (m *parseResultsManager) resolveSrcPaths(srcFile, prefixDir string) ([]stri
 					resolvedPaths = append(resolvedPaths, e)
 				}
 			} else {
+				if found, ok := dirs.file(filepath.Join(prefixDir, dir, fname)); ok {
+					resolvedPaths = append(resolvedPaths, found)
+					continue
+				}
 				found, err := findPath(filepath.Join(prefixDir, dir, fname))
 				if err != nil {
 					m.logger.Warnf("resolveSrcPaths(%q): file not found on disk %q", srcFile, filepath.Join(prefixDir, dir, fname))
@@ -380,7 +392,7 @@ func (m *parseResultsManager) resolveSrcPaths(srcFile, prefixDir string) ([]stri
 			}
 			m.logger.Infof("Collecting scripts from %q", found)
 
-			inner, err := m.resolveSrcPaths(found, filepath.Dir(found))
+			inner, err := m.resolveSrcPathsListed(found, filepath.Dir(found), dirs)
 			if err == nil {
 				resolvedPaths = append(resolvedPaths, inner...)
 			}
